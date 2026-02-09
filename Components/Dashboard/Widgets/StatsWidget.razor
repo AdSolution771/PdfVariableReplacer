@@ -1,0 +1,26 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject DashboardDataService DataService
+
+<div class="stats-widget-content d-flex align-items-center justify-content-between h-100 p-3">
+    <div class="stats-info">
+        <h3 class="fw-bold mb-0" style="color: @stats.ValueColor;">@stats.Value.ToString("N0")</h3>
+        <div class="small fw-semibold" style="color: @stats.LabelColor;">@stats.Label</div>
+    </div>
+    <div class="stats-icon-wrapper rounded-circle d-flex align-items-center justify-content-center" 
+         style="width: 50px; height: 50px; background-color: @(stats.IconColor + "1a"); color: @stats.IconColor;">
+        <i class="bi @stats.Icon fs-4"></i>
+    </div>
+</div>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+    
+    private StatsData stats = new(0, "Loading...", "bi-clock");
+
+    protected override async Task OnParametersSetAsync()
+    {
+        stats = await DataService.GetRealStats(Config.DataQuery, Config.DataSourceType, Config.Settings);
+    }
+}

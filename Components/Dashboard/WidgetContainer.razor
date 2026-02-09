@@ -1,0 +1,139 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Components.Dashboard.Widgets
+
+<div class="widget-card-wrapper h-100">
+    <div class="card h-100 shadow-sm border-0 widget-card">
+        <div class="card-header bg-transparent border-0 d-flex justify-content-between align-items-center py-3 @(IsReadOnly ? "" : "widget-container-drag-handle")">
+            <h6 class="card-title mb-0 fw-bold text-secondary text-truncate" title="@Config.Title">@Config.Title</h6>
+            @if (!IsReadOnly)
+            {
+                <div class="widget-actions d-flex">
+                    <button class="btn btn-sm btn-link text-muted p-1 border-0" @onclick="OnEdit">
+                        <i class="bi bi-gear-fill"></i>
+                    </button>
+                    <button class="btn btn-sm btn-link text-danger p-1 border-0" @onclick="OnDelete">
+                        <i class="bi bi-trash-fill"></i>
+                    </button>
+                </div>
+            }
+        </div>
+        <div class="card-body pt-0 d-flex flex-column overflow-hidden">
+            <div class="flex-grow-1 position-relative h-100">
+                @if (Config.Type == "PieChart")
+                {
+                    <PieChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "BarChart")
+                {
+                    <BarChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "LineChart")
+                {
+                    <LineChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "HorizontalBarChart")
+                {
+                    <HorizontalBarChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "DonutChart")
+                {
+                    <DonutChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "MultiLineChart")
+                {
+                    <MultiLineChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "MultiBarChart")
+                {
+                    <MultiBarChartWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "Stats")
+                {
+                    <StatsWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "Text")
+                {
+                    <TextWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "Ticket")
+                {
+                    <TicketWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else if (Config.Type == "Code")
+                {
+                    <CodeWidget Config="Config" IsReadOnly="IsReadOnly" />
+                }
+                else
+                {
+                    <div class="placeholder-chart">Unknown Widget Type: @Config.Type</div>
+                }
+            </div>
+        </div>
+    </div>
+</div>
+
+<style>
+    .widget-card {
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+        border-radius: 16px;
+        overflow: hidden;
+        background: linear-gradient(135deg, #ffffff 0%, #f8f9ff 100%);
+        border: 1px solid rgba(0, 123, 255, 0.05) !important;
+        position: relative;
+    }
+
+    .widget-card::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 4px;
+        background: linear-gradient(90deg, #007bff, #6610f2);
+        opacity: 0.8;
+    }
+
+    .widget-card:hover {
+        transform: translateY(-5px);
+        box-shadow: 0 15px 35px rgba(0, 123, 255, 0.1) !important;
+        border-color: rgba(0, 123, 255, 0.2) !important;
+    }
+
+    .card-header {
+        background: rgba(255, 255, 255, 0.5) !important;
+        backdrop-filter: blur(5px);
+    }
+
+    .placeholder-chart {
+        width: 100%;
+        height: 100%;
+        background: #f8f9fa;
+        border: 2px dashed #dee2e6;
+        border-radius: 8px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #adb5bd;
+    }
+
+    .widget-card-wrapper {
+        min-height: 200px;
+        min-width: 0;
+    }
+
+    .widget-card {
+        min-width: 0;
+    }
+
+    .widget-actions .btn:hover {
+        background: #f0f0f0;
+        border-radius: 4px;
+    }
+</style>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+    [Parameter] public EventCallback OnDelete { get; set; }
+    [Parameter] public EventCallback OnEdit { get; set; }
+}

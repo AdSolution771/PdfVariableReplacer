@@ -1,0 +1,558 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject QueryBuilderService QueryService
+@inject SavedQueryService SavedQueryService
+@inject IJSRuntime JSRuntime
+
+<div class="query-builder-container">
+    <div class="qb-header">
+        <div class="qb-header-left">
+            <i class="bi bi-code-square"></i>
+            <h4>Visual Query Builder</h4>
+        </div>
+        <div class="qb-header-actions d-flex gap-2">
+            <input type="text" class="form-control me-2" placeholder="Query Name" @bind="QueryName" style="width: 250px;" />
+            <button class="btn-qb btn-qb-test" @onclick="TestQueryAsync" disabled="@IsLoading">
+                <i class="bi bi-play-circle"></i> Test Query
+            </button>
+            <button class="btn btn-outline-light d-flex align-items-center gap-2 px-3" @onclick="ApplyQuery" style="border-radius: 8px;">
+                <i class="bi bi-check-circle"></i> Apply to Widget
+            </button>
+            <button class="btn-qb btn-qb-save" @onclick="SaveQuery">
+                <i class="bi bi-save"></i> Save Query
+            </button>
+            <button class="btn-qb btn-qb-cancel" @onclick="OnCancel">
+                <i class="bi bi-x-lg"></i>
+            </button>
+        </div>
+    </div>
+
+    <div class="qb-body qb-split-container">
+        <!-- LEFT PANEL: BUILDER INPUTS -->
+        <div class="qb-panel-left">
+            <!-- Query Mode Selector -->
+            <div class="qb-section">
+                <div class="qb-section-header">
+                    <span class="qb-badge qb-badge-primary">MODE</span>
+                    <label>Query Mode</label>
+                </div>
+                <div class="qb-mode-selector">
+                    <label class="qb-mode-option @(Model.QueryMode == "SingleTable" ? "active" : "")">
+                        <input type="radio" name="queryMode" value="SingleTable" 
+                               checked="@(Model.QueryMode == "SingleTable")"
+                               @onchange="@(() => OnQueryModeChanged("SingleTable"))" />
+                        <div class="qb-mode-content">
+                            <i class="bi bi-table"></i>
+                            <span>Single Table</span>
+                        </div>
+                    </label>
+                    <label class="qb-mode-option @(Model.QueryMode == "MultipleTable" ? "active" : "")">
+                        <input type="radio" name="queryMode" value="MultipleTable"
+                               checked="@(Model.QueryMode == "MultipleTable")"
+                               @onchange="@(() => OnQueryModeChanged("MultipleTable"))" />
+                        <div class="qb-mode-content">
+                            <i class="bi bi-diagram-3"></i>
+                            <span>Multiple Tables (JOIN)</span>
+                        </div>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Source Selector -->
+            <div class="qb-section">
+                <div class="qb-section-header">
+                    <span class="qb-badge qb-badge-blue">FROM</span>
+                    <label>@(Model.QueryMode == "MultipleTable" ? "Main Source" : "Select Source")</label>
+                </div>
+                <select class="qb-select" @bind="Model.TableName" @bind:after="OnTableChanged">
+                    <option value="">-- Choose Source --</option>
+                    @foreach (var table in AvailableTables)
+                    {
+                        <option value="@table">@table</option>
+                    }
+                </select>
+            </div>
+
+            @if (Model.QueryMode == "MultipleTable" && !string.IsNullOrEmpty(Model.TableName))
+            {
+                <!-- JOIN Configuration -->
+                <div class="qb-section qb-join-section">
+                    <div class="qb-section-header">
+                        <span class="qb-badge qb-badge-cyan">JOIN</span>
+                        <label>Source Relationships</label>
+                        <button class="btn-qb-sm btn-qb-add" @onclick="AddJoinTable">
+                            <i class="bi bi-plus-circle"></i> Add Source
+                        </button>
+                    </div>
+                    @if (Model.JoinTables.Count > 0)
+                    {
+                        <div class="qb-joins-list">
+                            @for (int i = 0; i < Model.JoinTables.Count; i++)
+                            {
+                                var index = i;
+                                var join = Model.JoinTables[index];
+                                <div class="qb-join-item">
+                                    <div class="qb-join-header">
+                                        <span class="qb-join-number">#@(index + 1)</span>
+                                        <select class="qb-select-sm" @bind="join.JoinType">
+                                            @foreach (var joinType in JoinTypes)
+                                            {
+                                                <option value="@joinType">@joinType</option>
+                                            }
+                                        </select>
+                                        <select class="qb-select-sm flex-grow-1" @bind="join.TableName" @bind:after="OnJoinTableChanged">
+                                            <option value="">-- Select Source --</option>
+                                            @foreach (var table in AvailableTables.Where(t => t != Model.TableName))
+                                            {
+                                                <option value="@table">@table</option>
+                                            }
+                                        </select>
+                                        <button class="btn-qb-sm btn-qb-remove" @onclick="() => RemoveJoinTable(index)">
+                                            <i class="bi bi-trash"></i>
+                                        </button>
+                                    </div>
+                                    @if (!string.IsNullOrEmpty(join.TableName))
+                                    {
+                                        <div class="qb-join-on">
+                                            <span class="qb-join-on-label">ON:</span>
+                                            <select class="qb-select-sm flex-grow-1" @bind="join.LeftColumn">
+                                                <option value="">-- Left Column --</option>
+                                                @foreach (var col in GetAllAvailableColumns())
+                                                {
+                                                     <option value="@col.Name">@col.DisplayName</option>
+                                                }
+                                            </select>
+                                            <span class="qb-join-equals">=</span>
+                                            <select class="qb-select-sm flex-grow-1" @bind="join.RightColumn">
+                                                <option value="">-- Right Column --</option>
+                                                @foreach (var col in QueryService.GetVisibleColumns(join.TableName))
+                                                {
+                                                    <option value="@(join.TableName + "." + col.Name)">@col.DisplayName</option>
+                                                }
+                                            </select>
+                                        </div>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="qb-empty-message">
+                            <i class="bi bi-info-circle"></i>
+                            Click "Add Source" to join another source
+                        </div>
+                    }
+                </div>
+            }
+
+            @if (!string.IsNullOrEmpty(Model.TableName))
+            {
+                <!-- Column Selector -->
+                <div class="qb-section">
+                    <div class="qb-section-header">
+                        <span class="qb-badge qb-badge-blue">SELECT</span>
+                        <label>Select Columns & Aggregates</label>
+                    </div>
+                    <div class="qb-columns-grid">
+                        @foreach (var col in VisibleColumns)
+                        {
+                            <div class="qb-column-item">
+                                <label class="qb-checkbox-label">
+                                    <input type="checkbox" 
+                                           checked="@IsColumnSelected(col.Name)"
+                                           @onchange="@(e => ToggleColumn(col.Name, (bool)e.Value!))" />
+                                    <span>@col.DisplayName</span>
+                                </label>
+                                @if (IsColumnSelected(col.Name))
+                                {
+                                    <div class="qb-column-config">
+                                        <select class="qb-select-sm" @bind="@GetColumnSelection(col.Name).AggregateFunction">
+                                            <option value="">No Aggregate</option>
+                                            @foreach (var func in AggregateFunctions)
+                                            {
+                                                <option value="@func">@func</option>
+                                            }
+                                        </select>
+                                        <input type="text" 
+                                               class="qb-input-sm" 
+                                               placeholder="Alias (optional)"
+                                               @bind="@GetColumnSelection(col.Name).Alias" />
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </div>
+
+                <!-- WHERE Clause Builder -->
+                <div class="qb-section">
+                    <div class="qb-section-header">
+                        <span class="qb-badge qb-badge-green">WHERE</span>
+                        <label>Filter Conditions</label>
+                        <button class="btn-qb-sm btn-qb-add" @onclick="AddCondition">
+                            <i class="bi bi-plus-circle"></i> Add Condition
+                        </button>
+                    </div>
+                    @if (Model.Conditions.Count > 0)
+                    {
+                        <div class="qb-conditions-list">
+                            @for (int i = 0; i < Model.Conditions.Count; i++)
+                            {
+                                var index = i;
+                                var condition = Model.Conditions[index];
+                                <div class="qb-condition-item">
+                                    @if (index > 0)
+                                    {
+                                        <select class="qb-logical-op" @bind="condition.LogicalOperator">
+                                            <option value="AND">AND</option>
+                                            <option value="OR">OR</option>
+                                        </select>
+                                    }
+                                    <select class="qb-select-sm" @bind="condition.ColumnName">
+                                        <option value="">-- Column --</option>
+                                        @foreach (var col in VisibleColumns)
+                                        {
+                                            <option value="@col.Name">@col.DisplayName</option>
+                                        }
+                                    </select>
+                                    <select class="qb-select-sm" @bind="condition.Operator">
+                                        @foreach (var op in Operators)
+                                        {
+                                            <option value="@op">@op</option>
+                                        }
+                                    </select>
+                                    <input type="text" 
+                                           class="qb-input-sm flex-grow-1" 
+                                           placeholder="Value"
+                                           @bind="condition.Value" />
+                                    <button class="btn-qb-sm btn-qb-remove" @onclick="() => RemoveCondition(index)">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </div>
+                            }
+                        </div>
+                    }
+                </div>
+
+                <!-- GROUP BY Section -->
+                <div class="qb-section">
+                    <div class="qb-section-header">
+                        <span class="qb-badge qb-badge-purple">GROUP BY</span>
+                        <label>Group By Columns</label>
+                    </div>
+                    <div class="qb-groupby-grid">
+                        @foreach (var col in VisibleColumns)
+                        {
+                            <label class="qb-checkbox-label-compact">
+                                <input type="checkbox" 
+                                       checked="@Model.GroupByColumns.Contains(col.Name)"
+                                       @onchange="@(e => ToggleGroupBy(col.Name, (bool)e.Value!))" />
+                                <span>@col.DisplayName</span>
+                            </label>
+                        }
+                    </div>
+                </div>
+
+                <!-- ORDER BY Section -->
+                <div class="qb-section">
+                    <div class="qb-section-header">
+                        <span class="qb-badge qb-badge-orange">ORDER BY</span>
+                        <label>Sort Results</label>
+                    </div>
+                    <div class="qb-section-row">
+                        <select class="qb-select" @bind="Model.OrderByColumn">
+                            <option value="">-- No Sorting --</option>
+                            @foreach (var col in VisibleColumns)
+                            {
+                                <option value="@col.Name">@col.DisplayName</option>
+                            }
+                        </select>
+                        <label class="qb-checkbox-label-compact">
+                            <input type="checkbox" @bind="Model.OrderDescending" />
+                            <span>Descending</span>
+                        </label>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <!-- RIGHT PANEL: PREVIEW & RESULTS -->
+        <div class="qb-panel-right">
+            <div class="qb-sticky-preview">
+                <!-- Query Preview -->
+                <div class="qb-section qb-preview-section">
+                    <div class="qb-section-header">
+                        <span class="qb-badge qb-badge-gray">SQL</span>
+                        <label>Query Preview</label>
+                         <button class="btn-qb-sm btn-qb-test-sm" @onclick="TestQueryAsync" disabled="@IsLoading">
+                            <i class="bi bi-play-circle"></i> Run Test
+                        </button>
+                    </div>
+                    <div class="qb-preview">
+                        <pre><code>@GeneratedQuery</code></pre>
+                    </div>
+                    @if (!string.IsNullOrEmpty(TestResultMessage))
+                    {
+                        <div class="qb-test-result @(TestResultSuccess ? "success" : "error")">
+                            <div class="d-flex align-items-center gap-2">
+                                <i class="bi @(TestResultSuccess ? "bi-check-circle" : "bi-exclamation-circle")"></i>
+                                <span>@TestResultMessage</span>
+                            </div>
+                        </div>
+
+                        @if (TestResultSuccess && TestResultData != null && TestResultData.Count > 0)
+                        {
+                            <div class="qb-results-grid">
+                                <table class="qb-table">
+                                    <thead>
+                                        <tr>
+                                            @foreach (var key in TestResultData[0].Keys)
+                                            {
+                                                <th>@key</th>
+                                            }
+                                        </tr>
+                                    </thead>
+                                    <tbody>
+                                        @foreach (var row in TestResultData)
+                                        {
+                                            <tr>
+                                                @foreach (var value in row.Values)
+                                                {
+                                                    <td>@value</td>
+                                                }
+                                            </tr>
+                                        }
+                                    </tbody>
+                                </table>
+                            </div>
+                        }
+                    }
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+@code {
+    [Parameter] public QueryBuilderModel Model { get; set; } = new();
+    [Parameter] public EventCallback<SavedQuery> OnSave { get; set; }
+    [Parameter] public EventCallback<SavedQuery> OnApply { get; set; }
+    [Parameter] public EventCallback OnCancel { get; set; }
+
+    private string QueryName { get; set; } = "";
+    private List<string> AvailableTables = new();
+    private List<ColumnMetadata> VisibleColumns = new();
+    private List<string> AggregateFunctions = new();
+    private List<string> Operators = new();
+    private List<string> JoinTypes = new();
+    
+    private string GeneratedQuery => string.IsNullOrEmpty(Model.TableName) ? "-- Select a source to start building your query" : QueryService.BuildQuery(Model);
+    private bool IsLoading = false;
+    private string TestResultMessage = "";
+    private bool TestResultSuccess = false;
+    private List<Dictionary<string, object>> TestResultData = new();
+
+    protected override async Task OnInitializedAsync()
+    {
+        AvailableTables = QueryService.GetAvailableTables();
+        AggregateFunctions = QueryService.GetAggregateFunctions();
+        Operators = QueryService.GetOperators();
+        JoinTypes = QueryService.GetJoinTypes();
+        
+        if (!string.IsNullOrEmpty(Model.TableName))
+        {
+            LoadTableColumns();
+        }
+
+        if (!string.IsNullOrEmpty(Model.SavedQueryId))
+        {
+            var existing = await SavedQueryService.GetQueryAsync(Model.SavedQueryId);
+            if (existing != null)
+            {
+                QueryName = existing.Name;
+            }
+        }
+    }
+
+    private void OnQueryModeChanged(string mode)
+    {
+        Model.QueryMode = mode;
+        if (mode == "SingleTable")
+        {
+            Model.JoinTables.Clear();
+        }
+        LoadTableColumns();
+    }
+
+    private void OnTableChanged()
+    {
+        LoadTableColumns();
+        Model.Columns.Clear();
+        Model.Conditions.Clear();
+        Model.GroupByColumns.Clear();
+        Model.OrderByColumn = "";
+        TestResultMessage = "";
+        
+        if (string.IsNullOrEmpty(QueryName))
+        {
+            QueryName = Model.TableName + " Query";
+        }
+    }
+
+    private void OnJoinTableChanged()
+    {
+        LoadTableColumns();
+    }
+
+    private void LoadTableColumns()
+    {
+        if (Model.QueryMode == "MultipleTable")
+        {
+            VisibleColumns = QueryService.GetAllColumnsForModel(Model);
+        }
+        else
+        {
+            VisibleColumns = QueryService.GetVisibleColumns(Model.TableName);
+        }
+    }
+
+    private List<ColumnMetadata> GetAllAvailableColumns()
+    {
+        var columns = new List<ColumnMetadata>();
+        if (!string.IsNullOrEmpty(Model.TableName))
+        {
+            var mainCols = QueryService.GetVisibleColumns(Model.TableName);
+            foreach (var col in mainCols)
+            {
+                columns.Add(new ColumnMetadata { Name = $"{Model.TableName}.{col.Name}", DisplayName = $"{Model.TableName}.{col.DisplayName}" });
+            }
+        }
+        foreach (var join in Model.JoinTables)
+        {
+            if (!string.IsNullOrEmpty(join.TableName))
+            {
+                var joinCols = QueryService.GetVisibleColumns(join.TableName);
+                foreach (var col in joinCols)
+                {
+                    columns.Add(new ColumnMetadata { Name = $"{join.TableName}.{col.Name}", DisplayName = $"{join.TableName}.{col.DisplayName}" });
+                }
+            }
+        }
+        return columns;
+    }
+
+    private void AddJoinTable() => Model.JoinTables.Add(new JoinTable());
+
+    private void RemoveJoinTable(int index)
+    {
+        if (index >= 0 && index < Model.JoinTables.Count)
+        {
+            Model.JoinTables.RemoveAt(index);
+            LoadTableColumns();
+        }
+    }
+
+    private bool IsColumnSelected(string columnName) => Model.Columns.Any(c => c.ColumnName == columnName);
+
+    private ColumnSelection GetColumnSelection(string columnName) => Model.Columns.FirstOrDefault(c => c.ColumnName == columnName) ?? new ColumnSelection();
+
+    private void ToggleColumn(string columnName, bool isChecked)
+    {
+        if (isChecked)
+        {
+            if (!IsColumnSelected(columnName)) Model.Columns.Add(new ColumnSelection { ColumnName = columnName });
+        }
+        else
+        {
+            var col = Model.Columns.FirstOrDefault(c => c.ColumnName == columnName);
+            if (col != null) Model.Columns.Remove(col);
+        }
+    }
+
+    private void ToggleGroupBy(string columnName, bool isChecked)
+    {
+        if (isChecked)
+        {
+            if (!Model.GroupByColumns.Contains(columnName)) Model.GroupByColumns.Add(columnName);
+        }
+        else
+        {
+            Model.GroupByColumns.Remove(columnName);
+        }
+    }
+
+    private void AddCondition() => Model.Conditions.Add(new WhereClause());
+
+    private void RemoveCondition(int index)
+    {
+        if (index >= 0 && index < Model.Conditions.Count) Model.Conditions.RemoveAt(index);
+    }
+
+    private async Task TestQueryAsync()
+    {
+        IsLoading = true;
+        TestResultMessage = "";
+        TestResultData.Clear();
+        StateHasChanged();
+
+        try
+        {
+            var result = await QueryService.TestQueryModel(Model);
+            TestResultSuccess = result.Success;
+            TestResultMessage = result.Message;
+            TestResultData = result.Data;
+        }
+        catch (Exception ex)
+        {
+            TestResultSuccess = false;
+            TestResultMessage = $"Error: {ex.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task ApplyQuery()
+    {
+        if (string.IsNullOrWhiteSpace(GeneratedQuery) || GeneratedQuery.StartsWith("--"))
+            return;
+
+        var tempSaved = new SavedQuery
+        {
+            Id = Model.SavedQueryId,
+            Name = string.IsNullOrWhiteSpace(QueryName) ? "Unsaved Query" : QueryName,
+            GeneratedQuery = GeneratedQuery,
+            Model = Model
+        };
+        await OnApply.InvokeAsync(tempSaved);
+    }
+
+    private async Task SaveQuery()
+    {
+        if (string.IsNullOrWhiteSpace(GeneratedQuery) || GeneratedQuery.StartsWith("--"))
+        {
+            TestResultMessage = "Please build a query first.";
+            TestResultSuccess = false;
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(QueryName))
+        {
+            QueryName = Model.TableName + " Query";
+        }
+
+        var savedQuery = new SavedQuery
+        {
+            Id = string.IsNullOrWhiteSpace(Model.SavedQueryId) ? Guid.NewGuid().ToString() : Model.SavedQueryId,
+            Name = QueryName,
+            GeneratedQuery = GeneratedQuery,
+            Model = Model
+        };
+        
+        Model.SavedQueryId = savedQuery.Id;
+        await SavedQueryService.SaveQueryAsync(savedQuery);
+        await OnSave.InvokeAsync(savedQuery);
+    }
+}

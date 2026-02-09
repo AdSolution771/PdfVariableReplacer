@@ -1,0 +1,223 @@
+@page "/dashboard/design"
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Components.Dashboard
+@using PdfVariableReplacer.Services
+@inject IJSRuntime JSRuntime
+@inject DashboardPersistenceService Persistence
+@implements IDisposable
+@rendermode InteractiveServer
+
+<div class="dashboard-header d-flex justify-content-between align-items-center mb-4">
+    <div>
+        <h1 class="display-5 fw-bold text-gradient">Dashboard Designer</h1>
+        <div class="d-flex align-items-center gap-2">
+            <span class="badge bg-light text-primary px-3 py-2 rounded-pill border">
+                <i class="bi bi-layout-text-window-reverse me-2"></i>@ActiveDashboard.Name
+            </span>
+            <button class="btn btn-sm btn-link text-decoration-none" @onclick="ToggleExplorer">
+                <i class="bi bi-gear-fill me-1"></i>Manage
+            </button>
+        </div>
+    </div>
+    <div class="d-flex gap-2">
+        <a href="/dashboard/view" class="btn btn-outline-primary btn-lg rounded-pill shadow-sm">
+            <i class="bi bi-eye me-2"></i>Client Preview
+        </a>
+        <button class="btn btn-primary btn-lg rounded-pill shadow-sm" @onclick="ToggleSelector">
+            <i class="bi bi-plus-circle me-2"></i>Add Widget
+        </button>
+    </div>
+</div>
+
+
+<div class="dashboard-container">
+    <div class="dashboard-grid" @ref="gridElement">
+        @foreach (var widget in ActiveDashboard.Widgets)
+        {
+            <div @key="widget.Id" class="widget-size-@widget.Width-@widget.Height">
+                <WidgetContainer Config="widget" 
+                                 OnDelete="() => DeleteWidget(widget)" 
+                                 OnEdit="() => EditWidget(widget)" 
+                                 IsReadOnly="false" />
+            </div>
+        }
+    </div>
+</div>
+
+@if (ActiveDashboard.Widgets.Count == 0)
+{
+    <div class="text-center py-5 border-2 border-dashed rounded-4 bg-light">
+        <div class="display-4 text-muted mb-3"><i class="bi bi-grid-3x3-gap"></i></div>
+        <h4 class="text-secondary">Empty Dashboard</h4>
+        <p class="text-muted">Click "Add Widget" to start building "@ActiveDashboard.Name"</p>
+    </div>
+}
+
+@if (ShowSelector)
+{
+    <WidgetSelector OnWidgetAdded="AddWidget" OnClose="ToggleSelector" />
+}
+
+@if (ShowExplorer)
+{
+    <DashboardExplorer OnClose="ToggleExplorer" OnStateChanged="StateHasChanged" />
+}
+
+@if (ActiveConfig != null)
+{
+    <WidgetConfigurator Config="ActiveConfig" OnClose="CloseConfig" OnConfigChanged="StateHasChanged" />
+}
+
+<style>
+    .text-gradient {
+        background: linear-gradient(45deg, #007bff, #6610f2);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+    }
+
+
+    .dashboard-container {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+    }
+
+    .dashboard-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        grid-auto-rows: 240px;
+        grid-auto-flow: dense;
+        gap: 10px;
+        padding: 0;
+        background: transparent;
+        width: 100%;
+        box-sizing: border-box;
+        min-width: 0;
+    }
+
+    /* Force chart containers and canvases to be responsive */
+    .dashboard-grid .chart-container {
+        width: 100% !important;
+        height: 100% !important;
+        min-width: 0 !important;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .dashboard-grid canvas {
+        width: 100% !important;
+        height: 100% !important;
+        max-width: 100% !important;
+        max-height: 100% !important;
+    }
+
+    .dashboard-grid .card-body {
+        min-width: 0;
+        overflow: hidden;
+    }
+
+    .sortable-ghost {
+        opacity: 0.3;
+        background: linear-gradient(135deg, #e9ecef 0%, #dee2e6 100%) !important;
+        border: 3px dashed #0d6efd !important;
+        border-radius: 16px;
+        box-shadow: none !important;
+        transform: scale(0.98);
+    }
+
+    .widget-container-drag-handle {
+        cursor: grab;
+    }
+
+    .widget-container-drag-handle:active {
+        cursor: grabbing;
+    }
+
+    /* Standardized tile dimensions */
+    .widget-size-1-1 { grid-column: span 1; grid-row: span 1; }
+    .widget-size-1-2 { grid-column: span 1; grid-row: span 2; }
+    .widget-size-1-3 { grid-column: span 1; grid-row: span 3; }
+    .widget-size-1-4 { grid-column: span 1; grid-row: span 4; }
+
+    .widget-size-2-1 { grid-column: span 2; grid-row: span 1; }
+    .widget-size-2-2 { grid-column: span 2; grid-row: span 2; }
+    .widget-size-2-3 { grid-column: span 2; grid-row: span 3; }
+    .widget-size-2-4 { grid-column: span 2; grid-row: span 4; }
+
+    .widget-size-3-1 { grid-column: span 3; grid-row: span 1; }
+    .widget-size-3-2 { grid-column: span 3; grid-row: span 2; }
+    .widget-size-3-3 { grid-column: span 3; grid-row: span 3; }
+    .widget-size-3-4 { grid-column: span 3; grid-row: span 4; }
+
+    .widget-size-4-1 { grid-column: span 4; grid-row: span 1; }
+    .widget-size-4-2 { grid-column: span 4; grid-row: span 2; }
+    .widget-size-4-3 { grid-column: span 4; grid-row: span 3; }
+    .widget-size-4-4 { grid-column: span 4; grid-row: span 4; }
+
+    .x-small { font-size: 0.75rem; }
+</style>
+
+@code {
+    private DashboardConfig ActiveDashboard => Persistence.GetActiveDashboard();
+    private bool ShowSelector { get; set; }
+    private bool ShowExplorer { get; set; }
+
+    private WidgetConfig? ActiveConfig { get; set; }
+    private ElementReference gridElement;
+    private DotNetObjectReference<DashboardDesign>? objRef;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            objRef = DotNetObjectReference.Create(this);
+            await ReinitSortable();
+        }
+    }
+
+    private async Task ReinitSortable()
+    {
+        await JSRuntime.InvokeVoidAsync("initSortable", gridElement, objRef);
+    }
+
+    [JSInvokable]
+    public void OnReorder(int oldIndex, int newIndex)
+    {
+        var item = ActiveDashboard.Widgets[oldIndex];
+        ActiveDashboard.Widgets.RemoveAt(oldIndex);
+        ActiveDashboard.Widgets.Insert(newIndex, item);
+        StateHasChanged();
+    }
+
+    public void Dispose()
+    {
+        objRef?.Dispose();
+    }
+
+    private void ToggleSelector() => ShowSelector = !ShowSelector;
+    private void ToggleExplorer() => ShowExplorer = !ShowExplorer;
+
+    private void AddWidget(string type)
+    {
+        ActiveDashboard.Widgets.Add(new WidgetConfig { Type = type, Title = $"New {type} Widget" });
+        ShowSelector = false;
+    }
+
+    private void DeleteWidget(WidgetConfig widget)
+    {
+        ActiveDashboard.Widgets.Remove(widget);
+        if (ActiveConfig == widget) ActiveConfig = null;
+    }
+
+    private void EditWidget(WidgetConfig widget)
+    {
+        ActiveConfig = widget;
+    }
+
+    private void CloseConfig()
+    {
+        ActiveConfig = null;
+        StateHasChanged();
+    }
+}

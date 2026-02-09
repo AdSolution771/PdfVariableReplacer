@@ -1,0 +1,35 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject IJSRuntime JSRuntime
+@inject DashboardDataService DataService
+
+<div class="chart-container" style="position: relative; height:100%; width:100%">
+    <canvas @ref="canvasReference"></canvas>
+</div>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+    private ElementReference canvasReference;
+    private string lastRenderedConfig = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var currentConfig = $"{Config.Width}-{Config.Height}-{Config.DataQuery}-{Config.DataSourceType}";
+        if (firstRender || lastRenderedConfig != currentConfig)
+        {
+            lastRenderedConfig = currentConfig;
+            await RenderChart();
+        }
+    }
+
+    private async Task RenderChart()
+    {
+        var realData = await DataService.GetRealChartData(Config.DataQuery, Config.DataSourceType, Config.Settings);
+        var labels = realData.Select(d => d.Label).ToArray();
+        var data = realData.Select(d => d.Value).ToArray();
+        var colors = new[] { "#20c997", "#0dcaf0", "#0d6efd", "#6610f2", "#d63384", "#dc3545" };
+
+        await JSRuntime.InvokeVoidAsync("renderChart", Config.Id, canvasReference, "doughnut", labels, data, colors, new { cutout = "70%", maintainAspectRatio = false });
+    }
+}

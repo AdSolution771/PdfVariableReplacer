@@ -1,0 +1,20 @@
+@using PdfVariableReplacer.Models
+
+<div class="code-widget h-100 p-2 bg-dark rounded overflow-auto">
+    <pre class="mb-0 text-light small font-monospace"><code>@DisplayCode</code></pre>
+</div>
+
+<style>
+    .font-monospace {
+        font-family: 'Cascadia Code', 'Courier New', monospace;
+    }
+</style>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+
+    private string DisplayCode => string.IsNullOrEmpty(Config.DataQuery) || Config.DataQuery == "{}" 
+        ? "// Click edit to add code snippets here" 
+        : Config.DataQuery;
+}

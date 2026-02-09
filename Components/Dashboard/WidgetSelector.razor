@@ -1,0 +1,69 @@
+<div class="offcanvas offcanvas-end show" tabindex="-1" style="visibility: visible;">
+    <div class="offcanvas-header border-bottom">
+        <h5 class="offcanvas-title fw-bold">Add Widget</h5>
+        <button type="button" class="btn-close" @onclick="OnClose"></button>
+    </div>
+    <div class="offcanvas-body p-4" style="overflow-y: auto;">
+        <p class="text-muted small mb-4">Select a widget to add to your dashboard. You can configure its size and data source later.</p>
+        
+        <div class="row g-3">
+            @foreach (var item in AvailableWidgets)
+            {
+                <div class="col-6">
+                    <div class="widget-pick-card p-3 text-center border rounded-3 h-100" @onclick="() => OnWidgetAdded.InvokeAsync(item.Key)">
+                        <div class="widget-icon mb-2">
+                            <i class="bi @item.Value.Icon fs-2 text-primary"></i>
+                        </div>
+                        <div class="fw-bold small">@item.Value.Name</div>
+                    </div>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+<div class="offcanvas-backdrop fade show" @onclick="OnClose"></div>
+
+<style>
+    .widget-pick-card {
+        cursor: pointer;
+        transition: all 0.2s ease;
+        background: #fff;
+    }
+
+    .widget-pick-card:hover {
+        border-color: #0d6efd !important;
+        background: #f8f9ff;
+        transform: translateY(-3px);
+        box-shadow: 0 5px 15px rgba(13, 110, 253, 0.1);
+    }
+
+    .widget-icon i {
+        display: block;
+        transition: transform 0.3s ease;
+    }
+
+    .widget-pick-card:hover .widget-icon i {
+        transform: scale(1.1);
+    }
+</style>
+
+@code {
+    [Parameter] public EventCallback<string> OnWidgetAdded { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private Dictionary<string, (string Name, string Icon)> AvailableWidgets = new()
+    {
+        { "Stats", ("Stats Counter", "bi-hash") },
+        { "LineChart", ("Line Chart", "bi-graph-up") },
+        { "BarChart", ("Bar Chart", "bi-bar-chart-fill") },
+        { "HorizontalBarChart", ("Horizontal Bar", "bi-bar-chart-steps") },
+        { "DonutChart", ("Donut Chart", "bi-circle-half") },
+        { "PieChart", ("Pie Chart", "bi-pie-chart-fill") },
+        { "MultiLineChart", ("Multi-Line Chart", "bi-graph-up-arrow") },
+        { "MultiBarChart", ("Multi-Bar Chart", "bi-bar-chart-line") },
+        { "Text", ("Text Widget", "bi-file-text-fill") },
+        { "Ticket", ("Work Items", "bi-ticket-detailed-fill") },
+        { "Code", ("Code Snippet", "bi-code-slash") }
+    };
+}

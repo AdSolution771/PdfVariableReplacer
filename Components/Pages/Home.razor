@@ -1,0 +1,232 @@
+﻿@page "/"
+@using PdfVariableReplacer.Services
+@inject PdfProcessingService PdfService
+@inject DummyDataService DataService
+@inject IJSRuntime JS
+@rendermode InteractiveServer
+
+<div class="container mt-4">
+    <div class="card shadow-lg">
+        <div class="card-header bg-primary text-white">
+            <h2 class="mb-0">PDF Variable Replacer</h2>
+        </div>
+        <div class="card-body">
+            <!-- Step 1: Upload -->
+            <div class="mb-4">
+                <label class="form-label fw-bold">1. Upload PDF Template</label>
+                <InputFile OnChange="HandleFileUpload" class="form-control" accept=".pdf" />
+                @if (isLoading)
+                {
+                    <div class="mt-2 text-info">Processing PDF...</div>
+                }
+                @if (!string.IsNullOrEmpty(errorMessage))
+                {
+                    <div class="mt-2 text-danger">@errorMessage</div>
+                }
+            </div>
+
+            @if (extractionAttempted && !placeholders.Any() && string.IsNullOrEmpty(errorMessage))
+            {
+                <div class="alert alert-warning">
+                    <strong>No variables found!</strong> 
+                    <p>Make sure your PDF contains variables in the format <code>{{VariableName}}</code> (e.g., <code>{{Name}}</code>, <code>{{Date}}</code>).</p>
+                    <p>If your PDF is a scanned image, variable extraction will not work.</p>
+                </div>
+            }
+
+            <!-- Step 2: Mapping -->
+            @if (placeholders.Any())
+            {
+                <div class="mb-4">
+                    <label class="form-label fw-bold">2. Map Variables</label>
+                    <div class="alert alert-info">Found @placeholders.Count variables in the PDF. Map them to data below.</div>
+
+                    <!-- Mapping Table -->
+                    <table class="table table-bordered table-striped">
+                        <thead>
+                            <tr>
+                                <th>PDF Variable</th>
+                                <th>Mapped Value</th>
+                                <th>Status</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ph in placeholders)
+                            {
+                                <tr>
+                                    <td class="align-middle"><code>@ph</code></td>
+                                    <td>
+                                        <div class="input-group">
+                                            @if (selectedRecord != null)
+                                            {
+                                                <select class="form-select" @onchange="@(e => MapField(ph, e.Value?.ToString(), "Selected Field"))">
+                                                    <option value="">-- Select Field --</option>
+                                                    <option value="@selectedRecord.Name" selected="@(IsMappedTo(ph, selectedRecord.Name))">Name</option>
+                                                    <option value="@selectedRecord.Designation" selected="@(IsMappedTo(ph, selectedRecord.Designation))">Designation</option>
+                                                    <option value="@selectedRecord.Email" selected="@(IsMappedTo(ph, selectedRecord.Email))">Email</option>
+                                                    <option value="@selectedRecord.Department" selected="@(IsMappedTo(ph, selectedRecord.Department))">Department</option>
+                                                    <option value="@selectedRecord.Id" selected="@(IsMappedTo(ph, selectedRecord.Id))">ID</option>
+                                                    <option value="@selectedRecord.DateOfJoining" selected="@(IsMappedTo(ph, selectedRecord.DateOfJoining))">Date</option>
+                                                </select>
+                                            }
+                                            <input type="text" class="form-control" @bind="mappings[ph]" placeholder="Custom Value" @oninput="@(e => MapField(ph, e.Value?.ToString(), "Custom Input"))" />
+                                        </div>
+                                    </td>
+                                    <td class="align-middle">
+                                        @if (mappingStatus.ContainsKey(ph))
+                                        {
+                                            var status = mappingStatus[ph];
+                                            var badgeClass = status == "Pending" ? "bg-secondary" : status.StartsWith("Auto") ? "bg-success" : "bg-primary";
+                                            <span class="badge @badgeClass">@status</span>
+                                        }
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                    
+                    <button class="btn btn-success btn-lg w-100 mt-3" @onclick="ProcessAndDownload" disabled="@isProcessing">
+                        @if (isProcessing) { <span>Processing...</span> } else { <span>Process & Download PDF</span> }
+                    </button>
+                </div>
+            }
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<string> placeholders = new();
+    private Dictionary<string, string> mappings = new();
+    private Dictionary<string, string> mappingStatus = new();
+    private List<DummyRecord> dummyRecords = new();
+    private DummyRecord? selectedRecord;
+    private byte[]? uploadedPdfBytes;
+    private string errorMessage = "";
+    private bool isLoading = false;
+    private bool isProcessing = false;
+    private bool extractionAttempted = false;
+
+    protected override void OnInitialized()
+    {
+        dummyRecords = DataService.GetDummyRecords();
+    }
+
+    private async Task HandleFileUpload(InputFileChangeEventArgs e)
+    {
+        try
+        {
+            isLoading = true;
+            errorMessage = "";
+            extractionAttempted = false;
+            placeholders.Clear();
+            mappings.Clear();
+            mappingStatus.Clear();
+            selectedRecord = null;
+            uploadedPdfBytes = null;
+
+            var file = e.File;
+            if (file.ContentType != "application/pdf")
+            {
+                errorMessage = "Please upload a valid PDF file.";
+                isLoading = false;
+                return;
+            }
+
+            // Read file into memory
+            using var stream = new MemoryStream();
+            await file.OpenReadStream(maxAllowedSize: 10 * 1024 * 1024).CopyToAsync(stream);
+            uploadedPdfBytes = stream.ToArray();
+
+            // Extract placeholders
+            placeholders = PdfService.ExtractPlaceholders(uploadedPdfBytes);
+            extractionAttempted = true;
+            
+            // Initialize mappings
+            foreach (var ph in placeholders)
+            {
+                mappings[ph] = "";
+                mappingStatus[ph] = "Pending";
+            }
+
+            // Auto-select first record and map
+            if (dummyRecords.Any())
+            {
+                selectedRecord = dummyRecords.First();
+                AutoMapFields();
+            }
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error processing file: {ex.Message}";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AutoMapFields()
+    {
+        if (selectedRecord == null) return;
+
+        foreach (var key in mappings.Keys.ToList())
+        {
+            var lowerKey = key.ToLower();
+            string? val = null;
+            string source = "Manual";
+
+            if (lowerKey.Contains("name")) { val = selectedRecord.Name; source = "Auto: Name"; }
+            else if (lowerKey.Contains("email")) { val = selectedRecord.Email; source = "Auto: Email"; }
+            else if (lowerKey.Contains("designation") || lowerKey.Contains("role")) { val = selectedRecord.Designation; source = "Auto: Designation"; }
+            else if (lowerKey.Contains("department")) { val = selectedRecord.Department; source = "Auto: Department"; }
+            else if (lowerKey.Contains("date")) { val = selectedRecord.DateOfJoining; source = "Auto: Date"; }
+            else if (lowerKey.Contains("id")) { val = selectedRecord.Id; source = "Auto: ID"; }
+
+            if (val != null)
+            {
+                mappings[key] = val;
+                mappingStatus[key] = source;
+            }
+        }
+    }
+
+    private void MapField(string key, string? value, string sourceField = "Custom")
+    {
+        if (value != null)
+        {
+            mappings[key] = value;
+            mappingStatus[key] = value == "" ? "Pending" : sourceField;
+        }
+    }
+
+    private bool IsMappedTo(string key, string value)
+    {
+        return mappings.ContainsKey(key) && mappings[key] == value;
+    }
+
+    private async Task ProcessAndDownload()
+    {
+        if (uploadedPdfBytes == null) return;
+        
+        isProcessing = true;
+        await Task.Yield(); // UI Refresh
+
+        try
+        {
+            var processedBytes = PdfService.ReplaceVariables(uploadedPdfBytes, mappings);
+            
+            // Download
+            using var resultStream = new MemoryStream(processedBytes);
+            using var dotnetStreamRef = new DotNetStreamReference(resultStream);
+            await JS.InvokeVoidAsync("downloadFileFromStream", "processed_document.pdf", dotnetStreamRef);
+        }
+        catch (Exception ex)
+        {
+            errorMessage = $"Error generating PDF: {ex.Message}";
+        }
+        finally
+        {
+            isProcessing = false;
+        }
+    }
+}

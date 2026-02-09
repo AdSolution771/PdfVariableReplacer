@@ -1,0 +1,19 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject DashboardDataService DataService
+
+<div class="text-widget h-100 p-3 overflow-auto">
+    @((MarkupString)DisplayContent)
+</div>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+
+    private string DisplayContent { get; set; } = "Loading...";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        DisplayContent = await DataService.GetRealText(Config.DataQuery, Config.DataSourceType, Config.Settings);
+    }
+}

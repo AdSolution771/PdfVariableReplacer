@@ -1,0 +1,38 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject IJSRuntime JSRuntime
+@inject DashboardDataService DataService
+
+<div class="chart-container" style="position: relative; height:100%; width:100%">
+    <canvas @ref="canvasReference"></canvas>
+</div>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+    private ElementReference canvasReference;
+    private string lastRenderedConfig = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        // Detect any change that should trigger a re-render
+        // Include Settings to detect model changes when the SQL string might be the same
+        var currentConfig = $"{Config.Width}-{Config.Height}-{Config.DataQuery}-{Config.DataSourceType}-{Config.SavedQueryId}-{Config.Settings}";
+        if (firstRender || lastRenderedConfig != currentConfig)
+        {
+            lastRenderedConfig = currentConfig;
+            await RenderChart();
+        }
+    }
+
+    private async Task RenderChart()
+    {
+        // We now fetch data from DataService regardless of mode to show "Live" preview in Designer
+        var realData = await DataService.GetRealChartData(Config.DataQuery, Config.DataSourceType, Config.Settings);
+        var labels = realData.Select(d => d.Label).ToArray();
+        var data = realData.Select(d => d.Value).ToArray();
+        var colors = new[] { "#28a745", "#ffc107", "#dc3545", "#007bff", "#6610f2", "#fd7e14", "#20c997", "#0dcaf0" };
+
+        await JSRuntime.InvokeVoidAsync("renderChart", Config.Id, canvasReference, "pie", labels, data, colors, new { maintainAspectRatio = false });
+    }
+}

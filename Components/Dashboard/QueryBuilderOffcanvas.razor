@@ -1,0 +1,29 @@
+@using PdfVariableReplacer.Models
+
+<div class="offcanvas offcanvas-start show" tabindex="-1" style="visibility: visible; width: 95%; max-width: 1600px;">
+    <QueryBuilder Model="@Model" 
+                  OnSave="@OnQuerySaved" 
+                  OnApply="@OnQueryApplied"
+                  OnCancel="@OnClose" />
+</div>
+
+<div class="offcanvas-backdrop fade show" @onclick="OnClose"></div>
+
+<link href="css/querybuilder.css" rel="stylesheet" />
+
+@code {
+    [Parameter] public QueryBuilderModel Model { get; set; } = new();
+    [Parameter] public EventCallback<SavedQuery> OnSave { get; set; }
+    [Parameter] public EventCallback<SavedQuery> OnApply { get; set; }
+    [Parameter] public EventCallback OnClose { get; set; }
+
+    private async Task OnQuerySaved(SavedQuery query)
+    {
+        await OnSave.InvokeAsync(query);
+    }
+
+    private async Task OnQueryApplied(SavedQuery query)
+    {
+        await OnApply.InvokeAsync(query);
+    }
+}

@@ -1,0 +1,41 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject IJSRuntime JSRuntime
+@inject DashboardDataService DataService
+
+<div class="chart-container" style="position: relative; height:100%; width:100%">
+    <canvas @ref="canvasReference"></canvas>
+</div>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+    private ElementReference canvasReference;
+    private string lastRenderedConfig = "";
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        var currentConfig = $"{Config.Width}-{Config.Height}-{Config.DataQuery}-{Config.DataSourceType}-{Config.SavedQueryId}-{Config.Settings}";
+        if (firstRender || lastRenderedConfig != currentConfig)
+        {
+            lastRenderedConfig = currentConfig;
+            await RenderChart();
+        }
+    }
+
+    private async Task RenderChart()
+    {
+        var multiData = await DataService.GetMultiChartData(Config.DataQuery, Config.DataSourceType, Config.Settings);
+        var colors = new[] { "#0d6efd", "#adb5bd", "#ffc107", "#28a745" };
+
+        var datasets = multiData.Datasets.Select((ds, idx) => new
+        {
+            label = ds.Label,
+            data = ds.Data,
+            backgroundColor = ds.BackgroundColor ?? colors[idx % colors.Length],
+            borderColor = ds.BorderColor ?? colors[idx % colors.Length]
+        }).ToArray();
+
+        await JSRuntime.InvokeVoidAsync("renderChart", Config.Id, canvasReference, "bar", multiData.Labels, datasets, colors);
+    }
+}

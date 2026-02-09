@@ -1,0 +1,30 @@
+@using PdfVariableReplacer.Models
+@using PdfVariableReplacer.Services
+@inject DashboardDataService DataService
+
+<div class="ticket-widget h-100 overflow-auto">
+    <div class="list-group list-group-flush">
+        @foreach (var ticket in RealTickets)
+        {
+            <div class="list-group-item bg-transparent px-0 border-light border-bottom">
+                <div class="d-flex justify-content-between align-items-start">
+                    <div class="small fw-bold">#@ticket.Id: @ticket.Title</div>
+                    <span class="badge @ticket.StatusClass rounded-pill" style="font-size: 0.7rem;">@ticket.Status</span>
+                </div>
+                <div class="text-muted" style="font-size: 0.75rem;">Assigned to: @ticket.User</div>
+            </div>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public WidgetConfig Config { get; set; } = new();
+    [Parameter] public bool IsReadOnly { get; set; }
+
+    private List<TicketData> RealTickets = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        RealTickets = await DataService.GetRealTickets(Config.DataQuery, Config.DataSourceType, Config.Settings);
+    }
+}
