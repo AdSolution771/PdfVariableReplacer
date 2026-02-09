@@ -25,29 +25,39 @@ namespace PdfVariableReplacer.Services
 
         private void InitializeDatabase()
         {
-            if (!File.Exists(_dbPath))
+            using var connection = new SqliteConnection(_connectionString);
+            connection.Open();
+            
+            var scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../../../Data/dashboard_init.sql");
+            
+            string sql;
+            if (File.Exists(scriptPath))
             {
-                using var connection = new SqliteConnection(_connectionString);
-                connection.Open();
-                
-                var scriptPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "../../../Data/dashboard_init.sql");
-                
-                string sql;
-                if (File.Exists(scriptPath))
-                {
-                    sql = File.ReadAllText(scriptPath);
-                }
-                else
-                {
-                    sql = @"
-                        CREATE TABLE IF NOT EXISTS ChartData (Id INTEGER PRIMARY KEY AUTOINCREMENT, Category TEXT NOT NULL, Label TEXT NOT NULL, Value REAL NOT NULL);
-                        CREATE TABLE IF NOT EXISTS Tickets (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Status TEXT NOT NULL, StatusClass TEXT NOT NULL, AssignedTo TEXT NOT NULL);
-                        INSERT INTO ChartData (Category, Label, Value) VALUES ('Sales', 'Completed', 15.0), ('Sales', 'In Progress', 22.0), ('Sales', 'Pending', 8.0);
-                        INSERT INTO Tickets (Id, Title, Status, StatusClass, AssignedTo) VALUES (1, 'Real DB: Fix Header', 'Active', 'bg-primary', 'Alice'), (2, 'Real DB: Add Sidebar', 'Pending', 'bg-warning', 'Bob'), (3, 'Real DB: Deploy Prod', 'Completed', 'bg-success', 'Admin');
-                    ";
-                }
-                connection.Execute(sql);
+                sql = File.ReadAllText(scriptPath);
             }
+            else
+                sql = @"
+            CREATE TABLE IF NOT EXISTS ChartData (Id INTEGER PRIMARY KEY AUTOINCREMENT, Category TEXT NOT NULL, Label TEXT NOT NULL, Value REAL NOT NULL);
+            CREATE TABLE IF NOT EXISTS Tickets (Id INTEGER PRIMARY KEY, Title TEXT NOT NULL, Status TEXT NOT NULL, StatusClass TEXT NOT NULL, AssignedTo TEXT NOT NULL);
+            
+            CREATE TABLE IF NOT EXISTS SavedQueries (Id TEXT PRIMARY KEY, Name TEXT NOT NULL, GeneratedQuery TEXT NOT NULL, ModelJson TEXT NOT NULL, CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP);
+            CREATE TABLE IF NOT EXISTS Dashboards (Id TEXT PRIMARY KEY, Name TEXT NOT NULL, IsActive INTEGER DEFAULT 0);
+            CREATE TABLE IF NOT EXISTS DashboardWidgets (
+                Id TEXT PRIMARY KEY, DashboardId TEXT NOT NULL, Title TEXT NOT NULL, Type TEXT NOT NULL, 
+                Width INTEGER NOT NULL, Height INTEGER NOT NULL, DataSourceType TEXT NOT NULL, 
+                DataQuery TEXT, Settings TEXT, SavedQueryId TEXT, OrderIndex INTEGER DEFAULT 0,
+                FOREIGN KEY(DashboardId) REFERENCES Dashboards(Id) ON DELETE CASCADE
+            );
+
+            INSERT INTO ChartData (Category, Label, Value) SELECT 'Sales', 'Completed', 15.0 WHERE NOT EXISTS (SELECT 1 FROM ChartData);
+            INSERT INTO ChartData (Category, Label, Value) SELECT 'Sales', 'In Progress', 22.0 WHERE NOT EXISTS (SELECT 1 FROM ChartData WHERE Value = 22.0);
+            INSERT INTO ChartData (Category, Label, Value) SELECT 'Sales', 'Pending', 8.0 WHERE NOT EXISTS (SELECT 1 FROM ChartData WHERE Value = 8.0);
+            
+            INSERT INTO Dashboards (Id, Name, IsActive) 
+            SELECT 'default', 'Default Dashboard', 1
+            WHERE NOT EXISTS (SELECT 1 FROM Dashboards);
+        ";
+            connection.Execute(sql);
         }
 
         private IDbConnection GetConnection() => new SqliteConnection(_connectionString);

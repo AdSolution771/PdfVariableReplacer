@@ -5,36 +5,47 @@
 @inject DashboardPersistenceService Persistence
 @rendermode InteractiveServer
 
-<div class="dashboard-header d-flex justify-content-between align-items-center mb-4">
-    <div>
-        <h1 class="display-5 fw-bold text-success">
-            <i class="bi bi-speedometer2 me-2"></i>@ActiveDashboard.Name
-        </h1>
-        <p class="text-muted small mb-0">Live Production Dashboard</p>
+@if (ActiveDashboard != null)
+{
+    <div class="dashboard-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="display-5 fw-bold text-success">
+                <i class="bi bi-speedometer2 me-2"></i>@ActiveDashboard.Name
+            </h1>
+            <p class="text-muted small mb-0">Live Production Dashboard</p>
+        </div>
+        <a href="/dashboard/design" class="btn btn-outline-secondary btn-lg rounded-pill shadow-sm">
+            <i class="bi bi-gear me-2"></i>Edit Configuration
+        </a>
     </div>
-    <a href="/dashboard/design" class="btn btn-outline-secondary btn-lg rounded-pill shadow-sm">
-        <i class="bi bi-gear me-2"></i>Edit Configuration
-    </a>
-</div>
 
-<div class="dashboard-container">
-    <div class="dashboard-grid">
-        @foreach (var widget in ActiveDashboard.Widgets)
-        {
-            <div @key="widget.Id" class="widget-size-@widget.Width-@widget.Height">
-                <WidgetContainer Config="widget" IsReadOnly="true" />
-            </div>
-        }
+    <div class="dashboard-container">
+        <div class="dashboard-grid">
+            @foreach (var widget in ActiveDashboard.Widgets)
+            {
+                <div @key="widget.Id" class="widget-size-@widget.Width-@widget.Height">
+                    <WidgetContainer Config="widget" IsReadOnly="true" />
+                </div>
+            }
+        </div>
     </div>
-</div>
 
-@if (!ActiveDashboard.Widgets.Any())
+    @if (!ActiveDashboard.Widgets.Any())
+    {
+        <div class="text-center py-5">
+            <div class="display-1 text-muted mb-4"><i class="bi bi-speedometer2"></i></div>
+            <h3>No widgets configured in "@ActiveDashboard.Name"</h3>
+            <p class="text-muted">Go to the Designer to add widgets to this dashboard.</p>
+            <a href="/dashboard/design" class="btn btn-primary rounded-pill mt-3">Go to Designer</a>
+        </div>
+    }
+}
+else
 {
     <div class="text-center py-5">
-        <div class="display-1 text-muted mb-4"><i class="bi bi-speedometer2"></i></div>
-        <h3>No widgets configured in "@ActiveDashboard.Name"</h3>
-        <p class="text-muted">Go to the Designer to add widgets to this dashboard.</p>
-        <a href="/dashboard/design" class="btn btn-primary rounded-pill mt-3">Go to Designer</a>
+        <div class="spinner-border text-success" role="status">
+            <span class="visually-hidden">Loading Dashboard...</span>
+        </div>
     </div>
 }
 
@@ -103,5 +114,10 @@
 </style>
 
 @code {
-    private DashboardConfig ActiveDashboard => Persistence.GetActiveDashboard();
+    private DashboardConfig? ActiveDashboard { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        ActiveDashboard = await Persistence.GetActiveDashboardAsync();
+    }
 }

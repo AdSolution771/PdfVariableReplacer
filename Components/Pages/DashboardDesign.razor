@@ -7,49 +7,60 @@
 @implements IDisposable
 @rendermode InteractiveServer
 
-<div class="dashboard-header d-flex justify-content-between align-items-center mb-4">
-    <div>
-        <h1 class="display-5 fw-bold text-gradient">Dashboard Designer</h1>
-        <div class="d-flex align-items-center gap-2">
-            <span class="badge bg-light text-primary px-3 py-2 rounded-pill border">
-                <i class="bi bi-layout-text-window-reverse me-2"></i>@ActiveDashboard.Name
-            </span>
-            <button class="btn btn-sm btn-link text-decoration-none" @onclick="ToggleExplorer">
-                <i class="bi bi-gear-fill me-1"></i>Manage
+@if (ActiveDashboard != null)
+{
+    <div class="dashboard-header d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="display-5 fw-bold text-gradient">Dashboard Designer</h1>
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-light text-primary px-3 py-2 rounded-pill border">
+                    <i class="bi bi-layout-text-window-reverse me-2"></i>@ActiveDashboard.Name
+                </span>
+                <button class="btn btn-sm btn-link text-decoration-none" @onclick="ToggleExplorer">
+                    <i class="bi bi-gear-fill me-1"></i>Manage
+                </button>
+            </div>
+        </div>
+        <div class="d-flex gap-2">
+            <a href="/dashboard/view" class="btn btn-outline-primary btn-lg rounded-pill shadow-sm">
+                <i class="bi bi-eye me-2"></i>Client Preview
+            </a>
+            <button class="btn btn-primary btn-lg rounded-pill shadow-sm" @onclick="ToggleSelector">
+                <i class="bi bi-plus-circle me-2"></i>Add Widget
             </button>
         </div>
     </div>
-    <div class="d-flex gap-2">
-        <a href="/dashboard/view" class="btn btn-outline-primary btn-lg rounded-pill shadow-sm">
-            <i class="bi bi-eye me-2"></i>Client Preview
-        </a>
-        <button class="btn btn-primary btn-lg rounded-pill shadow-sm" @onclick="ToggleSelector">
-            <i class="bi bi-plus-circle me-2"></i>Add Widget
-        </button>
+
+
+    <div class="dashboard-container">
+        <div class="dashboard-grid" @ref="gridElement">
+            @foreach (var widget in ActiveDashboard.Widgets)
+            {
+                <div @key="widget.Id" class="widget-size-@widget.Width-@widget.Height">
+                    <WidgetContainer Config="widget" 
+                                     OnDelete="() => DeleteWidget(widget)" 
+                                     OnEdit="() => EditWidget(widget)" 
+                                     IsReadOnly="false" />
+                </div>
+            }
+        </div>
     </div>
-</div>
 
-
-<div class="dashboard-container">
-    <div class="dashboard-grid" @ref="gridElement">
-        @foreach (var widget in ActiveDashboard.Widgets)
-        {
-            <div @key="widget.Id" class="widget-size-@widget.Width-@widget.Height">
-                <WidgetContainer Config="widget" 
-                                 OnDelete="() => DeleteWidget(widget)" 
-                                 OnEdit="() => EditWidget(widget)" 
-                                 IsReadOnly="false" />
-            </div>
-        }
-    </div>
-</div>
-
-@if (ActiveDashboard.Widgets.Count == 0)
+    @if (ActiveDashboard.Widgets.Count == 0)
+    {
+        <div class="text-center py-5 border-2 border-dashed rounded-4 bg-light">
+            <div class="display-4 text-muted mb-3"><i class="bi bi-grid-3x3-gap"></i></div>
+            <h4 class="text-secondary">Empty Dashboard</h4>
+            <p class="text-muted">Click "Add Widget" to start building "@ActiveDashboard.Name"</p>
+        </div>
+    }
+}
+else
 {
-    <div class="text-center py-5 border-2 border-dashed rounded-4 bg-light">
-        <div class="display-4 text-muted mb-3"><i class="bi bi-grid-3x3-gap"></i></div>
-        <h4 class="text-secondary">Empty Dashboard</h4>
-        <p class="text-muted">Click "Add Widget" to start building "@ActiveDashboard.Name"</p>
+    <div class="text-center py-5">
+        <div class="spinner-border text-primary" role="status">
+            <span class="visually-hidden">Loading Dashboard...</span>
+        </div>
     </div>
 }
 
@@ -159,13 +170,18 @@
 </style>
 
 @code {
-    private DashboardConfig ActiveDashboard => Persistence.GetActiveDashboard();
+    private DashboardConfig? ActiveDashboard { get; set; }
     private bool ShowSelector { get; set; }
     private bool ShowExplorer { get; set; }
 
     private WidgetConfig? ActiveConfig { get; set; }
     private ElementReference gridElement;
     private DotNetObjectReference<DashboardDesign>? objRef;
+
+    protected override async Task OnInitializedAsync()
+    {
+        ActiveDashboard = await Persistence.GetActiveDashboardAsync();
+    }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -182,11 +198,14 @@
     }
 
     [JSInvokable]
-    public void OnReorder(int oldIndex, int newIndex)
+    public async Task OnReorder(int oldIndex, int newIndex)
     {
+        if (ActiveDashboard == null) return;
+        
         var item = ActiveDashboard.Widgets[oldIndex];
         ActiveDashboard.Widgets.RemoveAt(oldIndex);
         ActiveDashboard.Widgets.Insert(newIndex, item);
+        await Persistence.SaveDashboardAsync(ActiveDashboard);
         StateHasChanged();
     }
 
@@ -198,16 +217,22 @@
     private void ToggleSelector() => ShowSelector = !ShowSelector;
     private void ToggleExplorer() => ShowExplorer = !ShowExplorer;
 
-    private void AddWidget(string type)
+    private async Task AddWidget(string type)
     {
+        if (ActiveDashboard == null) return;
+        
         ActiveDashboard.Widgets.Add(new WidgetConfig { Type = type, Title = $"New {type} Widget" });
+        await Persistence.SaveDashboardAsync(ActiveDashboard);
         ShowSelector = false;
     }
 
-    private void DeleteWidget(WidgetConfig widget)
+    private async Task DeleteWidget(WidgetConfig widget)
     {
+        if (ActiveDashboard == null) return;
+        
         ActiveDashboard.Widgets.Remove(widget);
         if (ActiveConfig == widget) ActiveConfig = null;
+        await Persistence.SaveDashboardAsync(ActiveDashboard);
     }
 
     private void EditWidget(WidgetConfig widget)
@@ -215,9 +240,13 @@
         ActiveConfig = widget;
     }
 
-    private void CloseConfig()
+    private async Task CloseConfig()
     {
         ActiveConfig = null;
+        if (ActiveDashboard != null)
+        {
+            await Persistence.SaveDashboardAsync(ActiveDashboard);
+        }
         StateHasChanged();
     }
 }

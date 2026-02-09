@@ -5,93 +5,103 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading.Tasks;
 using PdfVariableReplacer.Models;
+using Microsoft.Data.Sqlite;
+using Dapper;
+using Microsoft.Extensions.Configuration;
 
 namespace PdfVariableReplacer.Services
 {
     public class SavedQueryService
     {
-        private readonly string _filePath;
+        private readonly string _connectionString;
 
-        public SavedQueryService()
+        public SavedQueryService(IConfiguration configuration)
         {
-            _filePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "saved_queries.json");
-            if (!File.Exists(_filePath))
-            {
-                File.WriteAllText(_filePath, "[]");
-            }
-            else
-            {
-                // Simple migration: Assign GUIDs to any query that managed to get saved with an empty ID
-                _ = Task.Run(async () => {
-                    var queries = await GetQueriesAsync();
-                    bool changed = false;
-                    foreach (var q in queries)
-                    {
-                        if (string.IsNullOrWhiteSpace(q.Id))
-                        {
-                            q.Id = Guid.NewGuid().ToString();
-                            changed = true;
-                        }
-                    }
-                    if (changed) await SaveToFileAsync(queries);
-                });
-            }
+            var dbPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "dashboard.db");
+            _connectionString = $"Data Source={dbPath}";
+            InitializeDatabase();
         }
+
+        private void InitializeDatabase()
+        {
+            using var connection = GetConnection();
+            connection.Open();
+            connection.Execute(@"
+                CREATE TABLE IF NOT EXISTS SavedQueries (Id TEXT PRIMARY KEY, Name TEXT NOT NULL, GeneratedQuery TEXT NOT NULL, ModelJson TEXT NOT NULL, CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP);
+                CREATE TABLE IF NOT EXISTS Dashboards (Id TEXT PRIMARY KEY, Name TEXT NOT NULL, IsActive INTEGER DEFAULT 0);
+                CREATE TABLE IF NOT EXISTS DashboardWidgets (
+                    Id TEXT PRIMARY KEY, DashboardId TEXT NOT NULL, Title TEXT NOT NULL, Type TEXT NOT NULL, 
+                    Width INTEGER NOT NULL, Height INTEGER NOT NULL, DataSourceType TEXT NOT NULL, 
+                    DataQuery TEXT, Settings TEXT, SavedQueryId TEXT, OrderIndex INTEGER DEFAULT 0,
+                    FOREIGN KEY(DashboardId) REFERENCES Dashboards(Id) ON DELETE CASCADE
+                );
+            ");
+        }
+
+        private SqliteConnection GetConnection() => new(_connectionString);
 
         public async Task<List<SavedQuery>> GetQueriesAsync()
         {
-            try
+            using var db = GetConnection();
+            var sql = "SELECT * FROM SavedQueries ORDER BY CreatedAt DESC";
+            var rows = await db.QueryAsync(sql);
+            
+            return rows.Select(r => new SavedQuery
             {
-                var json = await File.ReadAllTextAsync(_filePath);
-                return JsonSerializer.Deserialize<List<SavedQuery>>(json) ?? new List<SavedQuery>();
-            }
-            catch
-            {
-                return new List<SavedQuery>();
-            }
+                Id = r.Id,
+                Name = r.Name,
+                GeneratedQuery = r.GeneratedQuery,
+                CreatedAt = DateTime.Parse(r.CreatedAt.ToString()),
+                Model = JsonSerializer.Deserialize<QueryBuilderModel>(r.ModelJson.ToString()) ?? new QueryBuilderModel()
+            }).ToList();
         }
 
         public async Task<SavedQuery?> GetQueryAsync(string id)
         {
-            var queries = await GetQueriesAsync();
-            return queries.FirstOrDefault(q => q.Id == id);
+            using var db = GetConnection();
+            var sql = "SELECT * FROM SavedQueries WHERE Id = @Id";
+            var r = await db.QueryFirstOrDefaultAsync(sql, new { Id = id });
+            
+            if (r == null) return null;
+
+            return new SavedQuery
+            {
+                Id = r.Id,
+                Name = r.Name,
+                GeneratedQuery = r.GeneratedQuery,
+                CreatedAt = DateTime.Parse(r.CreatedAt.ToString()),
+                Model = JsonSerializer.Deserialize<QueryBuilderModel>(r.ModelJson.ToString()) ?? new QueryBuilderModel()
+            };
         }
 
         public async Task SaveQueryAsync(SavedQuery query)
         {
-            var queries = await GetQueriesAsync();
-            var existing = queries.FirstOrDefault(q => q.Id == query.Id);
+            using var db = GetConnection();
+            var modelJson = JsonSerializer.Serialize(query.Model);
             
-            if (existing != null)
-            {
-                existing.Name = query.Name;
-                existing.Model = query.Model;
-                existing.GeneratedQuery = query.GeneratedQuery;
-                existing.CreatedAt = DateTime.Now;
-            }
-            else
-            {
-                queries.Add(query);
-            }
+            var sql = @"
+                INSERT INTO SavedQueries (Id, Name, GeneratedQuery, ModelJson, CreatedAt)
+                VALUES (@Id, @Name, @GeneratedQuery, @ModelJson, @CreatedAt)
+                ON CONFLICT(Id) DO UPDATE SET
+                    Name = excluded.Name,
+                    GeneratedQuery = excluded.GeneratedQuery,
+                    ModelJson = excluded.ModelJson,
+                    CreatedAt = excluded.CreatedAt";
 
-            await SaveToFileAsync(queries);
+            await db.ExecuteAsync(sql, new 
+            { 
+                query.Id, 
+                query.Name, 
+                query.GeneratedQuery, 
+                ModelJson = modelJson,
+                CreatedAt = DateTime.Now 
+            });
         }
 
         public async Task DeleteQueryAsync(string id)
         {
-            var queries = await GetQueriesAsync();
-            var query = queries.FirstOrDefault(q => q.Id == id);
-            if (query != null)
-            {
-                queries.Remove(query);
-                await SaveToFileAsync(queries);
-            }
-        }
-
-        private async Task SaveToFileAsync(List<SavedQuery> queries)
-        {
-            var json = JsonSerializer.Serialize(queries, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(_filePath, json);
+            using var db = GetConnection();
+            await db.ExecuteAsync("DELETE FROM SavedQueries WHERE Id = @Id", new { Id = id });
         }
     }
 }

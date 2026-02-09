@@ -11,9 +11,9 @@
     </div>
     <div class="offcanvas-body p-0">
         <div class="list-group list-group-flush">
-            @foreach (var dash in Persistence.State.Dashboards)
+            @foreach (var dash in Dashboards)
             {
-                var isActive = dash.Id == Persistence.State.ActiveDashboardId;
+                var isActive = dash.Id == ActiveId;
                 <div class="list-group-item list-group-item-action p-3 @(isActive ? "bg-light-primary border-start border-4 border-primary" : "")">
                     <div class="d-flex justify-content-between align-items-center">
                         <div class="flex-grow-1" style="cursor: pointer;" @onclick="() => Activate(dash.Id)">
@@ -28,7 +28,7 @@
                             <button class="btn btn-sm btn-link text-muted p-1" @onclick="() => StartRenaming(dash)">
                                 <i class="bi bi-pencil"></i>
                             </button>
-                            <button class="btn btn-sm btn-link text-danger p-1" @onclick="() => OnDelete(dash.Id)" disabled="@(Persistence.State.Dashboards.Count <= 1)">
+                            <button class="btn btn-sm btn-link text-danger p-1" @onclick="() => OnDelete(dash.Id)" disabled="@(Dashboards.Count <= 1)">
                                 <i class="bi bi-trash"></i>
                             </button>
                         </div>
@@ -37,8 +37,8 @@
                     @if (RenamingId == dash.Id)
                     {
                         <div class="mt-2 input-group input-group-sm">
-                            <input type="text" class="form-control" @bind="dash.Name" @onkeyup="HandleKeyUp" />
-                            <button class="btn btn-success" @onclick="FinishRenaming">OK</button>
+                            <input type="text" class="form-control" @bind="dash.Name" @onkeyup="(e) => HandleKeyUp(e, dash)" />
+                            <button class="btn btn-success" @onclick="() => FinishRenaming(dash)">OK</button>
                         </div>
                     }
                 </div>
@@ -65,32 +65,54 @@
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback OnStateChanged { get; set; }
 
+    private List<DashboardConfig> Dashboards { get; set; } = new();
+    private string ActiveId { get; set; } = "";
     private string? RenamingId { get; set; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadData();
+    }
+
+    private async Task LoadData()
+    {
+        Dashboards = await Persistence.GetAllDashboardsAsync();
+        var active = await Persistence.GetActiveDashboardAsync();
+        ActiveId = active.Id;
+    }
 
     private async Task Activate(string id)
     {
-        Persistence.SetActiveDashboard(id);
+        await Persistence.SetActiveDashboardAsync(id);
+        await LoadData();
         await OnStateChanged.InvokeAsync();
     }
 
     private async Task OnDelete(string id)
     {
-        Persistence.DeleteDashboard(id);
+        await Persistence.DeleteDashboardAsync(id);
+        await LoadData();
         await OnStateChanged.InvokeAsync();
     }
 
     private async Task AddNew()
     {
-        var name = $"Dashboard {Persistence.State.Dashboards.Count + 1}";
-        Persistence.AddDashboard(name);
+        var name = $"Dashboard {Dashboards.Count + 1}";
+        await Persistence.AddDashboardAsync(name);
+        await LoadData();
         await OnStateChanged.InvokeAsync();
     }
 
     private void StartRenaming(DashboardConfig dash) => RenamingId = dash.Id;
-    private void FinishRenaming() => RenamingId = null;
-
-    private void HandleKeyUp(KeyboardEventArgs e)
+    
+    private async Task FinishRenaming(DashboardConfig dash) 
     {
-        if (e.Key == "Enter") FinishRenaming();
+        await Persistence.SaveDashboardAsync(dash);
+        RenamingId = null;
+    }
+
+    private async Task HandleKeyUp(KeyboardEventArgs e, DashboardConfig dash)
+    {
+        if (e.Key == "Enter") await FinishRenaming(dash);
     }
 }

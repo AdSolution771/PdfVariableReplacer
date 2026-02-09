@@ -8,7 +8,8 @@ builder.Services.AddRazorComponents()
 
 builder.Services.AddSingleton<PdfVariableReplacer.Services.DummyDataService>();
 builder.Services.AddSingleton<PdfVariableReplacer.Services.PdfProcessingService>();
-builder.Services.AddSingleton<PdfVariableReplacer.Services.DashboardPersistenceService>();
+builder.Services.AddScoped<PdfVariableReplacer.Services.DashboardPersistenceService>();
+builder.Services.AddScoped<PdfVariableReplacer.Services.SavedQueryService>();
 builder.Services.AddHttpClient();
 builder.Services.AddScoped<PdfVariableReplacer.Services.DashboardDataService>();
 builder.Services.AddScoped(sp => 
@@ -18,7 +19,6 @@ builder.Services.AddScoped(sp =>
     var connectionString = $"Data Source={dbPath}";
     return new PdfVariableReplacer.Services.QueryBuilderService(connectionString);
 });
-builder.Services.AddScoped<PdfVariableReplacer.Services.SavedQueryService>();
 
 var app = builder.Build();
 // Configure the HTTP request pipeline.
