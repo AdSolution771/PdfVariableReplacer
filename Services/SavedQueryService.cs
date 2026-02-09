@@ -51,7 +51,7 @@ namespace PdfVariableReplacer.Services
             }
         }
 
-        public async Task<SavedQuery> GetQueryAsync(string id)
+        public async Task<SavedQuery?> GetQueryAsync(string id)
         {
             var queries = await GetQueriesAsync();
             return queries.FirstOrDefault(q => q.Id == id);

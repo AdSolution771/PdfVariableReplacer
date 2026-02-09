@@ -26,6 +26,6 @@ namespace PdfVariableReplacer.Models
         public string DataSourceType { get; set; } = "JSON"; // JSON, DB, SP, API, Custom
         public string DataQuery { get; set; } = "{}";
         public string Settings { get; set; } = "{}";
-        public string SavedQueryId { get; set; } // Link to a SavedQuery
+        public string SavedQueryId { get; set; } = ""; // Link to a SavedQuery
     }
 }
